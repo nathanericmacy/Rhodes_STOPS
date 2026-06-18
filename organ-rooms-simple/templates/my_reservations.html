@@ -1,0 +1,124 @@
+{% from "_header.html" import site_header %}
+{% extends "base.html" %}
+{% block title %}My Reservations — Rhodes STOPS{% endblock %}
+{% block content %}
+
+{{ site_header(user, 'mine') }}
+
+<main style="max-width: 800px;">
+    <h2 style="margin-top:0;">My Reservations</h2>
+
+    {% if request.args.get('error') %}
+        <p class="error">{{ request.args.get('error') }}</p>
+    {% endif %}
+
+    <div class="card">
+        <h3 style="margin-top:0;">Upcoming</h3>
+        {% if upcoming|length == 0 %}
+            <p class="helptext">No upcoming reservations.</p>
+        {% endif %}
+        {% for r in upcoming %}
+            <div class="res-row">
+                <div>
+                    <span class="institution-name">{{ r["building_name"] }}</span>
+                    <span class="room-name">{{ r["room_name"] }}</span>
+                    <br>
+                    {{ r["start_time"].replace('T', ' ') }} – {{ r["end_time"].split('T')[1] }}
+                    <span class="tag">{{ r["res_type"] }}</span>
+                    {% if r["approval_status"] == "pending" %}
+                        <span class="tag pending">pending approval</span>
+                    {% endif %}
+                </div>
+                <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+                    <button class="secondary adjust-btn"
+                            data-id="{{ r['id'] }}"
+                            data-start="{{ r['start_time'] }}"
+                            data-end="{{ r['end_time'] }}">Adjust time</button>
+                    <form method="POST" action="{{ url_for('cancel_reservation', reservation_id=r['id']) }}" style="margin:0;">
+                        <button class="danger" type="submit">Cancel</button>
+                    </form>
+                </div>
+            </div>
+        {% endfor %}
+    </div>
+
+    <div class="card">
+        <h3 style="margin-top:0;">Past</h3>
+        {% if past|length == 0 %}
+            <p class="helptext">No past reservations yet.</p>
+        {% endif %}
+        {% for r in past %}
+            <div class="res-row">
+                <div>
+                    <span class="institution-name">{{ r["building_name"] }}</span>
+                    <span class="room-name">{{ r["room_name"] }}</span>
+                    <br>
+                    <span class="helptext">{{ r["start_time"].replace('T', ' ') }} – {{ r["end_time"].split('T')[1] }}</span>
+                </div>
+                <button class="secondary book-again-btn"
+                        data-id="{{ r['id'] }}"
+                        data-start="{{ r['start_time'] }}"
+                        data-end="{{ r['end_time'] }}"
+                        data-room="{{ r['room_name'] }}">Book again</button>
+            </div>
+        {% endfor %}
+    </div>
+</main>
+
+<!-- Adjust time popup -->
+<div class="modal-overlay" id="adjustModal">
+    <div class="modal-box" style="max-width: 380px;">
+        <button class="modal-close" id="adjustModalClose">&times;</button>
+        <h3 style="margin-top:0;">Adjust Reservation Time</h3>
+        <form id="adjustForm" method="POST">
+            <label>New start time</label>
+            <input type="datetime-local" name="start_time" id="adjustStart" required>
+            <label>New end time</label>
+            <input type="datetime-local" name="end_time" id="adjustEnd" required>
+            <button type="submit">Save Changes</button>
+        </form>
+    </div>
+</div>
+
+<!-- Book again popup -->
+<div class="modal-overlay" id="bookAgainModal">
+    <div class="modal-box" style="max-width: 380px;">
+        <button class="modal-close" id="bookAgainModalClose">&times;</button>
+        <h3 id="bookAgainTitle" style="margin-top:0;">Book Again</h3>
+        <form id="bookAgainForm" method="POST">
+            <label>New start time</label>
+            <input type="datetime-local" name="start_time" id="bookAgainStart" required>
+            <label>New end time</label>
+            <input type="datetime-local" name="end_time" id="bookAgainEnd" required>
+            <button type="submit">Book This Time</button>
+        </form>
+    </div>
+</div>
+
+<script>
+document.querySelectorAll('.adjust-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.getElementById('adjustForm').action = '/reservations/' + btn.dataset.id + '/update';
+        document.getElementById('adjustStart').value = btn.dataset.start;
+        document.getElementById('adjustEnd').value = btn.dataset.end;
+        document.getElementById('adjustModal').classList.add('open');
+    });
+});
+document.getElementById('adjustModalClose').addEventListener('click', () => {
+    document.getElementById('adjustModal').classList.remove('open');
+});
+
+document.querySelectorAll('.book-again-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.getElementById('bookAgainForm').action = '/reservations/' + btn.dataset.id + '/book-again';
+        document.getElementById('bookAgainTitle').textContent = 'Book Again — ' + btn.dataset.room;
+        document.getElementById('bookAgainStart').value = '';
+        document.getElementById('bookAgainEnd').value = '';
+        document.getElementById('bookAgainModal').classList.add('open');
+    });
+});
+document.getElementById('bookAgainModalClose').addEventListener('click', () => {
+    document.getElementById('bookAgainModal').classList.remove('open');
+});
+</script>
+{% endblock %}

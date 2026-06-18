@@ -1,0 +1,420 @@
+{% from "_header.html" import site_header %}
+{% extends "base.html" %}
+{% block title %}Calendar — Rhodes STOPS{% endblock %}
+{% block content %}
+
+{{ site_header(user, 'calendar') }}
+
+<main style="max-width: 1100px;">
+    <div class="card" style="display:flex; gap:1rem; align-items:center; flex-wrap:wrap;">
+        <div style="flex:1; min-width:220px;">
+            <label>Room</label>
+            <select id="roomSelect">
+                <option value="">All rooms</option>
+                {% for room in rooms %}
+                    <option value="{{ room['id'] }}">{{ room["building_name"] }} — {{ room["name"] }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div style="margin-left:auto; display:flex; gap:0.5rem; align-items:center;">
+            <button id="prevWeek" class="secondary">&larr; Prev</button>
+            <span id="weekLabel" style="font-weight:600; min-width:180px; text-align:center;"></span>
+            <button id="nextWeek" class="secondary">Next &rarr;</button>
+        </div>
+    </div>
+
+    <div class="card" style="padding:0; overflow-x:auto;">
+        <div id="calendarGrid"></div>
+    </div>
+
+    <p class="helptext">
+        {% if can_book %}
+            Click and drag on an open slot to select a time, then confirm.
+        {% else %}
+            You can view availability here, but your role does not allow booking.
+        {% endif %}
+        Your bookings are shown in deep red; others' in soft red; pending requests are striped gold.
+    </p>
+</main>
+
+<!-- Confirmation popup -->
+<div class="modal-overlay" id="confirmPopup">
+    <div class="modal-box" style="max-width:380px;">
+        <button class="modal-close" id="popupCancelX">&times;</button>
+        <h3 style="margin-top:0;">Confirm Reservation</h3>
+        <p id="popupDetails" class="helptext"></p>
+
+        {% if can_book %}
+        <label style="display:flex; align-items:center; gap:0.5rem; margin-top:0.75rem;">
+            <input type="checkbox" id="recurringCheckbox" style="width:auto; margin:0;">
+            <span style="font-size:0.88rem; color: var(--text);">Make this a recurring weekly reservation</span>
+        </label>
+        <div id="recurringOptions" style="display:none; margin-top:0.5rem;">
+            <label>Number of weekly occurrences</label>
+            <input type="number" id="occurrenceCount" min="2" max="26" value="4">
+            {% if user["role"] == "student" %}
+                <p class="helptext">Recurring requests need approval from faculty or admin before they're confirmed. They won't count against your hour/day limits.</p>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        <p id="popupError" class="error" style="display:none;"></p>
+        <button id="popupConfirm">Confirm</button>
+        <button id="popupCancel" class="secondary">Cancel</button>
+    </div>
+</div>
+
+<!-- Reservation detail / approve / delete popup -->
+<div class="modal-overlay" id="detailPopup">
+    <div class="modal-box" style="max-width:380px;">
+        <button class="modal-close" id="detailPopupClose">&times;</button>
+        <h3 style="margin-top:0;">Reservation</h3>
+        <p id="detailText" class="helptext"></p>
+        <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+            <button id="detailApproveBtn">Approve recurring series</button>
+            <button class="danger" id="detailDeleteBtn">Delete this reservation</button>
+        </div>
+    </div>
+</div>
+
+<script>
+const ROOMS = {{ rooms | tojson }};
+const CAN_BOOK = {{ "true" if can_book else "false" }};
+const CAN_DELETE_ANY = {{ "true" if can_delete_any else "false" }};
+const CAN_APPROVE_RECURRING = {{ "true" if can_approve_recurring else "false" }};
+const CURRENT_USER_NAME = {{ user["name"] | tojson }};
+
+const START_HOUR = 7;
+const END_HOUR = 22;
+const SLOT_MINUTES = 30;
+
+let weekStart = getMonday(new Date());
+let selectedRoomId = new URLSearchParams(window.location.search).get('room_id') || "";
+document.getElementById('roomSelect').value = selectedRoomId;
+
+function getMonday(d) {
+    d = new Date(d);
+    const day = d.getDay();
+    const diff = (day === 0 ? -6 : 1) - day;
+    d.setDate(d.getDate() + diff);
+    d.setHours(0,0,0,0);
+    return d;
+}
+
+function renderWeekLabel() {
+    const end = new Date(weekStart);
+    end.setDate(end.getDate() + 6);
+    const opts = { month: 'short', day: 'numeric' };
+    document.getElementById('weekLabel').textContent =
+        weekStart.toLocaleDateString(undefined, opts) + ' – ' + end.toLocaleDateString(undefined, opts);
+}
+
+function buildGrid() {
+    const grid = document.getElementById('calendarGrid');
+    grid.innerHTML = '';
+    grid.style.display = 'grid';
+    const totalSlots = ((END_HOUR - START_HOUR) * 60) / SLOT_MINUTES;
+    grid.style.gridTemplateColumns = `70px repeat(7, 1fr)`;
+    grid.style.gridTemplateRows = `40px repeat(${totalSlots}, 24px)`;
+    grid.style.position = 'relative';
+    grid.style.userSelect = 'none';
+
+    addCell(grid, '', 1, 1, { background: '#FAF9F6' });
+
+    for (let i = 0; i < 7; i++) {
+        const d = new Date(weekStart);
+        d.setDate(d.getDate() + i);
+        const label = d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' });
+        addCell(grid, label, 1, i + 2, { background: '#FAF9F6', fontWeight: '600', fontSize: '0.85rem', borderBottom: '1px solid #DEDFDC' });
+    }
+
+    for (let s = 0; s < totalSlots; s++) {
+        const totalMin = START_HOUR * 60 + s * SLOT_MINUTES;
+        const hh = Math.floor(totalMin / 60);
+        const mm = totalMin % 60;
+        const isHourMark = mm === 0;
+        if (isHourMark) {
+            const label = (hh % 12 === 0 ? 12 : hh % 12) + (hh < 12 ? 'am' : 'pm');
+            addCell(grid, label, s + 2, 1, { fontSize: '0.75rem', color: '#999', borderTop: '1px solid #eee' });
+        } else {
+            addCell(grid, '', s + 2, 1, {});
+        }
+
+        for (let day = 0; day < 7; day++) {
+            const cellDiv = document.createElement('div');
+            cellDiv.style.gridRow = (s + 2);
+            cellDiv.style.gridColumn = (day + 2);
+            cellDiv.style.borderTop = isHourMark ? '1px solid #eee' : '1px solid #f7f7f7';
+            cellDiv.style.borderLeft = '1px solid #eee';
+            cellDiv.dataset.day = day;
+            cellDiv.dataset.slot = s;
+            cellDiv.className = 'slot-cell';
+            grid.appendChild(cellDiv);
+        }
+    }
+
+    attachDragHandlers(grid);
+}
+
+function addCell(grid, text, row, col, styleObj) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    div.style.gridRow = row;
+    div.style.gridColumn = col;
+    div.style.padding = '2px 6px';
+    Object.assign(div.style, styleObj);
+    grid.appendChild(div);
+}
+
+function slotToTime(day, slot) {
+    const totalMin = START_HOUR * 60 + slot * SLOT_MINUTES;
+    const d = new Date(weekStart);
+    d.setDate(d.getDate() + day);
+    d.setHours(Math.floor(totalMin / 60), totalMin % 60, 0, 0);
+    return d;
+}
+
+function toLocalISOString(d) {
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+let dragState = null;
+
+function attachDragHandlers(grid) {
+    if (!CAN_BOOK) return;
+
+    grid.addEventListener('mousedown', (e) => {
+        const cell = e.target.closest('.slot-cell');
+        if (!cell) return;
+        dragState = {
+            day: parseInt(cell.dataset.day),
+            startSlot: parseInt(cell.dataset.slot),
+            endSlot: parseInt(cell.dataset.slot),
+        };
+        highlightDrag(grid);
+    });
+
+    grid.addEventListener('mouseover', (e) => {
+        if (!dragState) return;
+        const cell = e.target.closest('.slot-cell');
+        if (!cell) return;
+        if (parseInt(cell.dataset.day) !== dragState.day) return;
+        dragState.endSlot = parseInt(cell.dataset.slot);
+        highlightDrag(grid);
+    });
+
+    document.addEventListener('mouseup', () => {
+        if (!dragState) return;
+        const { day, startSlot, endSlot } = dragState;
+        const s1 = Math.min(startSlot, endSlot);
+        const s2 = Math.max(startSlot, endSlot) + 1;
+        openConfirmPopup(day, s1, s2);
+        dragState = null;
+    });
+}
+
+function highlightDrag(grid) {
+    grid.querySelectorAll('.slot-cell').forEach(c => c.style.background = '');
+    if (!dragState) return;
+    const { day, startSlot, endSlot } = dragState;
+    const s1 = Math.min(startSlot, endSlot);
+    const s2 = Math.max(startSlot, endSlot);
+    grid.querySelectorAll(`.slot-cell[data-day="${day}"]`).forEach(c => {
+        const s = parseInt(c.dataset.slot);
+        if (s >= s1 && s <= s2) c.style.background = '#E8DFC0';
+    });
+}
+
+let pendingBooking = null;
+
+function openConfirmPopup(day, startSlot, endSlot) {
+    const roomId = document.getElementById('roomSelect').value;
+    if (!roomId) {
+        alert('Please select a specific room before booking.');
+        return;
+    }
+    const room = ROOMS.find(r => String(r.id) === String(roomId));
+    const startDt = slotToTime(day, startSlot);
+    const endDt = slotToTime(day, endSlot);
+
+    pendingBooking = {
+        room_id: roomId,
+        start_time: toLocalISOString(startDt),
+        end_time: toLocalISOString(endDt),
+    };
+
+    const dateLabel = startDt.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+    const timeLabel = startDt.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) +
+                       ' – ' + endDt.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+
+    document.getElementById('popupDetails').textContent =
+        `${room ? room.name : 'Room'} — ${dateLabel}, ${timeLabel}`;
+    document.getElementById('popupError').style.display = 'none';
+    const rc = document.getElementById('recurringCheckbox');
+    if (rc) { rc.checked = false; }
+    const ro = document.getElementById('recurringOptions');
+    if (ro) { ro.style.display = 'none'; }
+    document.getElementById('confirmPopup').classList.add('open');
+}
+
+function closeConfirmPopup() {
+    document.getElementById('confirmPopup').classList.remove('open');
+    pendingBooking = null;
+}
+document.getElementById('popupCancel').addEventListener('click', closeConfirmPopup);
+document.getElementById('popupCancelX').addEventListener('click', closeConfirmPopup);
+
+const recurringCheckbox = document.getElementById('recurringCheckbox');
+if (recurringCheckbox) {
+    recurringCheckbox.addEventListener('change', () => {
+        document.getElementById('recurringOptions').style.display = recurringCheckbox.checked ? 'block' : 'none';
+    });
+}
+
+document.getElementById('popupConfirm').addEventListener('click', async () => {
+    if (!pendingBooking) return;
+    const isRecurring = recurringCheckbox && recurringCheckbox.checked;
+
+    let resp, data;
+    if (isRecurring) {
+        const body = new URLSearchParams({
+            ...pendingBooking,
+            occurrence_count: document.getElementById('occurrenceCount').value,
+        });
+        resp = await fetch('/book-recurring', { method: 'POST', body });
+    } else {
+        const body = new URLSearchParams(pendingBooking);
+        resp = await fetch('/book', { method: 'POST', body });
+    }
+    data = await resp.json();
+
+    if (data.error) {
+        document.getElementById('popupError').textContent = data.error;
+        document.getElementById('popupError').style.display = 'block';
+        return;
+    }
+
+    if (isRecurring) {
+        let msg = data.needs_approval
+            ? `Requested ${data.created_count} occurrence(s) — pending approval.`
+            : `Booked ${data.created_count} occurrence(s).`;
+        if (data.skipped_dates && data.skipped_dates.length) {
+            msg += ` Could not book: ${data.skipped_dates.join(', ')}.`;
+        }
+        alert(msg);
+    }
+
+    document.getElementById('confirmPopup').classList.remove('open');
+    pendingBooking = null;
+    loadReservations();
+});
+
+async function loadReservations() {
+    const roomId = document.getElementById('roomSelect').value;
+    const params = new URLSearchParams();
+    if (roomId) params.set('room_id', roomId);
+
+    const resp = await fetch('/api/reservations?' + params.toString());
+    const reservations = await resp.json();
+    paintReservations(reservations);
+}
+
+function paintReservations(reservations) {
+    document.querySelectorAll('.res-block').forEach(el => el.remove());
+    const grid = document.getElementById('calendarGrid');
+
+    reservations.forEach(r => {
+        const start = new Date(r.start_time);
+        const end = new Date(r.end_time);
+
+        const dayDiff = Math.floor((start - weekStart) / (1000*60*60*24));
+        if (dayDiff < 0 || dayDiff > 6) return;
+
+        const startMin = start.getHours()*60 + start.getMinutes();
+        const endMin = end.getHours()*60 + end.getMinutes();
+        const startSlot = Math.floor((startMin - START_HOUR*60) / SLOT_MINUTES);
+        const endSlot = Math.ceil((endMin - START_HOUR*60) / SLOT_MINUTES);
+        if (endSlot <= 0) return;
+
+        const block = document.createElement('div');
+        block.className = 'res-block';
+        block.style.gridColumn = dayDiff + 2;
+        block.style.gridRow = `${startSlot + 2} / ${endSlot + 2}`;
+        block.style.color = 'white';
+        block.style.fontSize = '0.7rem';
+        block.style.padding = '2px 4px';
+        block.style.borderRadius = '4px';
+        block.style.margin = '1px';
+        block.style.overflow = 'hidden';
+        block.style.cursor = 'pointer';
+
+        if (r.approval_status === 'pending') {
+            block.style.background = 'repeating-linear-gradient(45deg, #C9941E, #C9941E 6px, #E8AE3E 6px, #E8AE3E 12px)';
+            block.style.color = '#3a2c00';
+            block.textContent = r.is_mine ? 'Pending (you)' : `Pending — ${r.user_name}`;
+        } else {
+            block.style.background = r.is_mine ? '#C4022B' : '#D98A9B';
+            block.textContent = r.is_mine ? `You (${r.room_name})` : `${r.user_name}`;
+        }
+
+        block.addEventListener('click', () => openDetailPopup(r));
+        grid.appendChild(block);
+    });
+}
+
+function openDetailPopup(r) {
+    const canDelete = r.is_mine || CAN_DELETE_ANY;
+    const canApprove = CAN_APPROVE_RECURRING && r.approval_status === 'pending';
+    const start = new Date(r.start_time);
+    const end = new Date(r.end_time);
+    const label = `${r.room_name} — ${start.toLocaleDateString(undefined, {weekday:'long', month:'short', day:'numeric'})}, ` +
+        `${start.toLocaleTimeString(undefined, {hour:'numeric', minute:'2-digit'})} – ${end.toLocaleTimeString(undefined, {hour:'numeric', minute:'2-digit'})}` +
+        (r.is_mine ? '' : ` (booked by ${r.user_name})`) +
+        (r.approval_status === 'pending' ? ' — pending approval' : '');
+
+    document.getElementById('detailText').textContent = label;
+
+    const deleteBtn = document.getElementById('detailDeleteBtn');
+    deleteBtn.style.display = canDelete ? 'inline-block' : 'none';
+    deleteBtn.onclick = async () => {
+        await fetch('/cancel/' + r.id, { method: 'POST' });
+        document.getElementById('detailPopup').classList.remove('open');
+        loadReservations();
+    };
+
+    const approveBtn = document.getElementById('detailApproveBtn');
+    approveBtn.style.display = canApprove ? 'inline-block' : 'none';
+    if (canApprove) {
+        approveBtn.onclick = async () => {
+            await fetch('/approvals/' + r.recurrence_group + '/approve', { method: 'POST' });
+            document.getElementById('detailPopup').classList.remove('open');
+            loadReservations();
+        };
+    }
+
+    document.getElementById('detailPopup').classList.add('open');
+}
+document.getElementById('detailPopupClose').addEventListener('click', () => {
+    document.getElementById('detailPopup').classList.remove('open');
+});
+
+document.getElementById('roomSelect').addEventListener('change', loadReservations);
+document.getElementById('prevWeek').addEventListener('click', () => {
+    weekStart.setDate(weekStart.getDate() - 7);
+    refresh();
+});
+document.getElementById('nextWeek').addEventListener('click', () => {
+    weekStart.setDate(weekStart.getDate() + 7);
+    refresh();
+});
+
+function refresh() {
+    renderWeekLabel();
+    buildGrid();
+    loadReservations();
+}
+
+refresh();
+</script>
+{% endblock %}

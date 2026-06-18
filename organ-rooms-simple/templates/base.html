@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Rhodes STOPS{% endblock %}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            /* --- Brand colors --- */
+            --red: #C4022B;
+            --ink: #171D15;
+            --black: #000000;
+            --mist: #E6E7E8;
+            --teal-deep: #00443D;
+            --navy: #001C42;
+            --teal-soft: #67B3BE;
+
+            /* --- Applied tokens --- */
+            --bg: #FAF9F6;
+            --surface: #FFFFFF;
+            --border: #DEDFDC;
+            --text: var(--ink);
+            --text-muted: #5B6259;
+
+            --font-display: 'EB Garamond', Georgia, serif;
+            --font-body: 'Source Sans 3', -apple-system, Segoe UI, Roboto, sans-serif;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            font-family: var(--font-body);
+            background: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 0;
+            -webkit-font-smoothing: antialiased;
+        }
+        body.login-page {
+            background: var(--teal-deep);
+        }
+
+        h1, h2, h3 {
+            font-family: var(--font-display);
+            font-weight: 600;
+            letter-spacing: 0.01em;
+            margin: 0 0 0.5rem 0;
+        }
+
+        header.site-header {
+            background: linear-gradient(135deg, var(--teal-deep) 0%, var(--navy) 100%);
+            color: var(--mist);
+            padding: 0.85rem 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 3px solid var(--red);
+        }
+        header.site-header a { color: var(--mist); text-decoration: none; }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 0.65rem;
+        }
+        .brand img { height: 34px; width: auto; display: block; }
+        .brand-text {
+            font-family: var(--font-display);
+            font-size: 1.25rem;
+            font-weight: 600;
+            letter-spacing: 0.02em;
+            line-height: 1.1;
+        }
+        .brand-text .sub {
+            display: block;
+            font-family: var(--font-body);
+            font-size: 0.62rem;
+            font-weight: 500;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: var(--teal-soft);
+            margin-top: 1px;
+        }
+
+        nav.tabs { display: flex; gap: 1.75rem; }
+        nav.tabs a {
+            font-size: 0.92rem;
+            opacity: 0.78;
+            padding-bottom: 3px;
+            border-bottom: 2px solid transparent;
+        }
+        nav.tabs a.active { opacity: 1; border-bottom-color: var(--red); }
+        nav.tabs a:hover { opacity: 1; }
+
+        .user-pill { display: flex; align-items: center; gap: 0.6rem; font-size: 0.9rem; }
+        .role-badge {
+            font-size: 0.7rem;
+            background: rgba(255,255,255,0.12);
+            color: var(--mist);
+            padding: 0.2rem 0.6rem;
+            border-radius: 12px;
+            text-transform: capitalize;
+            letter-spacing: 0.02em;
+        }
+
+        main { max-width: 1100px; margin: 2rem auto; padding: 0 1.5rem 3rem; }
+
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 1.4rem;
+            margin-bottom: 1.25rem;
+        }
+
+        .welcome-banner {
+            background: linear-gradient(135deg, var(--teal-deep) 0%, var(--navy) 100%);
+            color: var(--mist);
+            border-radius: 10px;
+            padding: 1.75rem 2rem;
+            margin-bottom: 1.5rem;
+            position: relative;
+            overflow: hidden;
+        }
+        .welcome-banner h1 {
+            color: white;
+            font-size: 1.65rem;
+            margin-bottom: 0.3rem;
+        }
+        .welcome-banner p {
+            color: var(--teal-soft);
+            margin: 0;
+            font-size: 0.95rem;
+            max-width: 560px;
+        }
+
+        .institution-name {
+            font-family: var(--font-display);
+            font-weight: 600;
+            font-size: 1.05rem;
+            color: var(--navy);
+            display: block;
+        }
+        .room-name {
+            font-size: 0.88rem;
+            color: var(--text-muted);
+        }
+
+        .room-row, .res-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.75rem 0;
+            border-bottom: 1px solid var(--mist);
+            gap: 1rem;
+        }
+        .room-row:last-child, .res-row:last-child { border-bottom: none; }
+
+        .tag {
+            font-size: 0.72rem;
+            padding: 0.2rem 0.55rem;
+            border-radius: 4px;
+            background: var(--mist);
+            color: var(--ink);
+            white-space: nowrap;
+        }
+        .tag.unavailable { background: #f6d9de; color: var(--red); }
+        .tag.available { background: #dcf0ee; color: var(--teal-deep); }
+        .tag.pending { background: #fdeccb; color: #8a5a00; }
+
+        button, .btn {
+            background: var(--teal-deep);
+            color: white;
+            border: none;
+            padding: 0.55rem 1.1rem;
+            border-radius: 6px;
+            cursor: pointer;
+            text-decoration: none;
+            font-size: 0.88rem;
+            font-family: var(--font-body);
+            font-weight: 600;
+            display: inline-block;
+        }
+        button:hover, .btn:hover { opacity: 0.92; }
+        button.secondary, .btn.secondary {
+            background: transparent;
+            color: var(--teal-deep);
+            border: 1px solid var(--teal-deep);
+        }
+        button.danger, .btn.danger {
+            background: transparent;
+            color: var(--red);
+            border: 1px solid var(--red);
+        }
+        button.link {
+            background: none;
+            border: none;
+            color: var(--navy);
+            text-decoration: underline;
+            padding: 0;
+            font-weight: 500;
+        }
+
+        input, select, textarea {
+            padding: 0.55rem;
+            border: 1px solid #C9CBC6;
+            border-radius: 6px;
+            width: 100%;
+            margin-bottom: 0.75rem;
+            font-family: var(--font-body);
+            font-size: 0.9rem;
+            background: white;
+            color: var(--text);
+        }
+        label { font-size: 0.82rem; color: var(--text-muted); display: block; margin-bottom: 0.2rem; }
+        .error { color: var(--red); margin-bottom: 1rem; font-size: 0.9rem; }
+        .helptext { color: var(--text-muted); font-size: 0.82rem; }
+
+        /* Modal popups (organ info, recurring booking, etc.) */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.4);
+            z-index: 100;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+        }
+        .modal-overlay.open { display: flex; }
+        .modal-box {
+            background: white;
+            border-radius: 10px;
+            max-width: 480px;
+            width: 100%;
+            max-height: 85vh;
+            overflow-y: auto;
+            padding: 1.5rem;
+        }
+        .modal-close {
+            float: right;
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            font-size: 1.3rem;
+            cursor: pointer;
+            line-height: 1;
+            padding: 0;
+        }
+    </style>
+</head>
+<body class="{% block body_class %}{% endblock %}">
+    {% block content %}{% endblock %}
+</body>
+</html>

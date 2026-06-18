@@ -1,0 +1,38 @@
+{% from "_header.html" import site_header %}
+{% extends "base.html" %}
+{% block title %}Approvals — Rhodes STOPS{% endblock %}
+{% block content %}
+
+{{ site_header(user, 'approvals') }}
+
+<main style="max-width: 800px;">
+    <h2 style="margin-top:0;">Pending Recurring Requests</h2>
+    <p class="helptext">Student-requested recurring series wait here until approved. While pending, they show as tentative on the calendar but don't block anyone else from booking that time.</p>
+
+    <div class="card">
+        {% if pending|length == 0 %}
+            <p class="helptext" style="margin:0;">No pending requests right now.</p>
+        {% endif %}
+        {% for group in pending %}
+            <div class="res-row">
+                <div>
+                    <span class="institution-name">{{ group["building_name"] }}</span>
+                    <span class="room-name">{{ group["room_name"] }}</span>
+                    <br>
+                    Requested by {{ group["user_name"] }} — {{ group["occurrence_count"] }} occurrence(s)
+                    <br>
+                    <span class="helptext">First: {{ group["first_start"].replace('T', ' ') }} · Last: {{ group["last_end"].replace('T', ' ') }}</span>
+                </div>
+                <div style="display:flex; gap:0.4rem;">
+                    <form method="POST" action="{{ url_for('approve_recurring', group_id=group['recurrence_group']) }}" style="margin:0;">
+                        <button type="submit">Approve</button>
+                    </form>
+                    <form method="POST" action="{{ url_for('deny_recurring', group_id=group['recurrence_group']) }}" style="margin:0;">
+                        <button class="danger" type="submit">Deny</button>
+                    </form>
+                </div>
+            </div>
+        {% endfor %}
+    </div>
+</main>
+{% endblock %}

@@ -1,0 +1,238 @@
+{% from "_header.html" import site_header %}
+{% extends "base.html" %}
+{% block title %}Rooms — Rhodes STOPS{% endblock %}
+{% block content %}
+
+{{ site_header(user, 'rooms') }}
+
+<main>
+    <div class="welcome-banner">
+        <h1>Welcome, {{ user["name"] }}</h1>
+        <p>Rhodes STOPS (Scheduling Tool for Organ Practice Sessions) — find an organ, check availability, and reserve your practice time across every participating institution.</p>
+    </div>
+
+    <div class="card">
+        <h2>Rooms</h2>
+        {% for room in rooms %}
+            <div class="room-row">
+                <div>
+                    <span class="institution-name">{{ room["building_name"] }}</span>
+                    <span class="room-name">{{ room["name"] }}</span>
+                    {% if room["organ_name"] and room["organ_name"] != "TBD" %}
+                        <br><span class="helptext">{{ room["organ_name"] }}{% if room["organ_year"] %} ({{ room["organ_year"] }}){% endif %}</span>
+                    {% endif %}
+                    {% if room["is_available"] %}
+                        <span class="tag available">available</span>
+                    {% else %}
+                        <span class="tag unavailable">unavailable{% if room["unavailable_reason"] %} — {{ room["unavailable_reason"] }}{% endif %}</span>
+                    {% endif %}
+                </div>
+                <div style="display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap;">
+                    <button class="secondary learn-more-btn" data-room-id="{{ room['id'] }}">Learn more</button>
+                    {% if can_book and room["is_available"] %}
+                        <a class="btn" href="{{ url_for('calendar_view') }}?room_id={{ room['id'] }}">Reserve</a>
+                    {% endif %}
+                    {% if can_mark_maintenance %}
+                        {% if room["is_available"] %}
+                            <button class="secondary mark-unavailable-btn" data-room-id="{{ room['id'] }}" data-room-name="{{ room['name'] }}">Mark unavailable</button>
+                        {% else %}
+                            <form method="POST" action="{{ url_for('restore_availability', room_id=room['id']) }}" style="display:inline; margin:0;">
+                                <button class="secondary" type="submit">Mark available</button>
+                            </form>
+                        {% endif %}
+                    {% endif %}
+                    {% if can_set_room_hours %}
+                        <button class="secondary set-hours-btn" data-room-id="{{ room['id'] }}" data-room-name="{{ room['name'] }}">Set hours</button>
+                    {% endif %}
+                </div>
+            </div>
+        {% endfor %}
+    </div>
+
+    <div class="card">
+        <p class="helptext" style="margin:0;">
+            Want to see availability by day and time, or book a slot?
+            Head to the <a href="{{ url_for('calendar_view') }}" style="color: var(--navy); font-weight:600;">Calendar</a> view.
+        </p>
+    </div>
+</main>
+
+<!-- Learn More popup -->
+<div class="modal-overlay" id="organModal">
+    <div class="modal-box">
+        <button class="modal-close" id="organModalClose">&times;</button>
+        <div id="organModalContent">Loading…</div>
+    </div>
+</div>
+
+<!-- Mark unavailable popup (simple start/end time, like a reservation) -->
+<div class="modal-overlay" id="maintenanceModal">
+    <div class="modal-box" style="max-width: 380px;">
+        <button class="modal-close" id="maintenanceModalClose">&times;</button>
+        <h3 id="maintenanceModalTitle" style="margin-top:0;">Mark Unavailable</h3>
+        <form id="maintenanceForm" method="POST">
+            <label>From</label>
+            <input type="datetime-local" name="from_time" id="maintenanceFrom">
+            <label>Until (leave blank for indefinite)</label>
+            <input type="datetime-local" name="until_time" id="maintenanceUntil">
+            <label>Reason (optional)</label>
+            <input type="text" name="reason" placeholder="e.g. Tuning, repair">
+            <button type="submit">Mark Unavailable</button>
+        </form>
+    </div>
+</div>
+
+<!-- Set weekly hours popup -->
+<div class="modal-overlay" id="hoursModal">
+    <div class="modal-box">
+        <button class="modal-close" id="hoursModalClose">&times;</button>
+        <h3 id="hoursModalTitle" style="margin-top:0;">Set Weekly Hours</h3>
+        <p class="helptext">Leave both times blank for a day to mark the organ closed that day. Changing hours will cancel any existing reservation that no longer fits.</p>
+        <div id="hoursEditorRows"></div>
+        <p id="hoursSavedMsg" class="helptext" style="display:none; color: var(--teal-deep);">Saved.</p>
+        <div id="hoursCancelledSummary" style="display:none;">
+            <p class="error" style="margin-bottom:0.4rem;">The following reservations no longer fit and were cancelled:</p>
+            <ul id="hoursCancelledList" style="margin:0 0 0.75rem 1.2rem; font-size:0.85rem;"></ul>
+        </div>
+        <button id="hoursSaveBtn">Save Hours</button>
+    </div>
+</div>
+
+<script>
+document.querySelectorAll('.learn-more-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+        const modal = document.getElementById('organModal');
+        const content = document.getElementById('organModalContent');
+        content.innerHTML = 'Loading…';
+        modal.classList.add('open');
+
+        const resp = await fetch('/api/room/' + btn.dataset.roomId);
+        const room = await resp.json();
+
+        let html = `<h3 style="margin-top:0; color: var(--navy);">${room.organ_name && room.organ_name !== 'TBD' ? room.organ_name : 'Organ details'}</h3>`;
+        html += `<p class="helptext" style="margin-top:-0.5rem;">${room.building_name} — ${room.name}</p>`;
+        html += '<table style="width:100%; font-size:0.88rem; border-collapse:collapse; margin-top:0.75rem;">';
+        const rows = [
+            ['Year', room.organ_year],
+            ['Action', room.organ_action],
+            ['Pedalboard', room.organ_pedalboard],
+            ['Manuals', room.organ_manuals],
+            ['Divisions', room.organ_divisions],
+            ['Ranks', room.organ_ranks],
+        ];
+        rows.forEach(([label, value]) => {
+            if (value !== null && value !== undefined && value !== '') {
+                html += `<tr><td style="padding:4px 0; color:#5B6259; width:40%;">${label}</td><td style="padding:4px 0;">${value}</td></tr>`;
+            }
+        });
+        html += '</table>';
+
+        if (room.organ_description) {
+            html += `<p style="margin-top:1rem; font-size:0.9rem; line-height:1.5;">${room.organ_description}</p>`;
+        } else {
+            html += `<p class="helptext" style="margin-top:1rem;">No additional description has been added for this organ yet.</p>`;
+        }
+
+        if (room.organ_stoplist_url) {
+            html += `<p style="margin-top:1rem;"><a href="${room.organ_stoplist_url}" target="_blank" style="color: var(--navy);">View full stoplist &rarr;</a></p>`;
+        }
+
+        content.innerHTML = html;
+    });
+});
+
+document.getElementById('organModalClose').addEventListener('click', () => {
+    document.getElementById('organModal').classList.remove('open');
+});
+document.getElementById('organModal').addEventListener('click', (e) => {
+    if (e.target.id === 'organModal') document.getElementById('organModal').classList.remove('open');
+});
+
+document.querySelectorAll('.mark-unavailable-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.getElementById('maintenanceModalTitle').textContent = 'Mark Unavailable — ' + btn.dataset.roomName;
+        document.getElementById('maintenanceForm').action = '/maintenance/' + btn.dataset.roomId;
+        document.getElementById('maintenanceModal').classList.add('open');
+    });
+});
+document.getElementById('maintenanceModalClose').addEventListener('click', () => {
+    document.getElementById('maintenanceModal').classList.remove('open');
+});
+document.getElementById('maintenanceModal').addEventListener('click', (e) => {
+    if (e.target.id === 'maintenanceModal') document.getElementById('maintenanceModal').classList.remove('open');
+});
+
+// --- Set weekly hours popup (admin: any room; parish organist: own institution only) ---
+let hoursEditorRoomId = null;
+
+document.querySelectorAll('.set-hours-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+        hoursEditorRoomId = btn.dataset.roomId;
+        document.getElementById('hoursModalTitle').textContent = 'Set Weekly Hours — ' + btn.dataset.roomName;
+        document.getElementById('hoursSavedMsg').style.display = 'none';
+        document.getElementById('hoursCancelledSummary').style.display = 'none';
+
+        const resp = await fetch('/admin/rooms/' + hoursEditorRoomId + '/hours');
+        const data = await resp.json();
+
+        const rowsDiv = document.getElementById('hoursEditorRows');
+        rowsDiv.innerHTML = '';
+        data.hours.forEach(h => {
+            const row = document.createElement('div');
+            row.style.display = 'flex';
+            row.style.gap = '0.5rem';
+            row.style.alignItems = 'center';
+            row.style.marginBottom = '0.5rem';
+            row.innerHTML = `
+                <span style="width:90px; font-size:0.88rem;">${h.weekday_name}</span>
+                <input type="time" class="hours-open" data-weekday="${h.weekday}" value="${h.open_time || ''}" style="margin:0;">
+                <span class="helptext">to</span>
+                <input type="time" class="hours-close" data-weekday="${h.weekday}" value="${h.close_time || ''}" style="margin:0;">
+            `;
+            rowsDiv.appendChild(row);
+        });
+
+        document.getElementById('hoursModal').classList.add('open');
+    });
+});
+document.getElementById('hoursModalClose').addEventListener('click', () => {
+    document.getElementById('hoursModal').classList.remove('open');
+});
+
+document.getElementById('hoursSaveBtn').addEventListener('click', async () => {
+    const hours = [];
+    document.querySelectorAll('.hours-open').forEach(openInput => {
+        const weekday = openInput.dataset.weekday;
+        const closeInput = document.querySelector(`.hours-close[data-weekday="${weekday}"]`);
+        hours.push({
+            weekday: parseInt(weekday),
+            open_time: openInput.value || null,
+            close_time: closeInput.value || null,
+        });
+    });
+
+    const resp = await fetch('/admin/rooms/' + hoursEditorRoomId + '/hours', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hours }),
+    });
+    const data = await resp.json();
+
+    document.getElementById('hoursSavedMsg').style.display = 'block';
+
+    const summaryDiv = document.getElementById('hoursCancelledSummary');
+    const listEl = document.getElementById('hoursCancelledList');
+    if (data.cancelled && data.cancelled.length > 0) {
+        listEl.innerHTML = '';
+        data.cancelled.forEach(c => {
+            const li = document.createElement('li');
+            li.textContent = `${c.user_name} — ${c.start_time.replace('T', ' ')} to ${c.end_time.split('T')[1]}`;
+            listEl.appendChild(li);
+        });
+        summaryDiv.style.display = 'block';
+    } else {
+        summaryDiv.style.display = 'none';
+    }
+});
+</script>
+{% endblock %}

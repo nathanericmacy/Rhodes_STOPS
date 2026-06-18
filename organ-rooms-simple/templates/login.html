@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Log In — Rhodes STOPS{% endblock %}
+{% block body_class %}login-page{% endblock %}
+{% block content %}
+<main style="max-width: 400px; margin-top: 3rem;">
+    <div style="text-align: center; margin-bottom: 1.5rem;">
+        <img src="{{ url_for('static', filename='images/rhodes-logo.png') }}" alt="Rhodes College" style="height: 110px;">
+    </div>
+    <div class="card">
+        <h2 style="text-align: center; color: var(--navy);">Rhodes STOPS</h2>
+        <p style="color: var(--text-muted); font-size: 0.85rem; text-align: center; margin-top: -0.3rem;">
+            Scheduling Tool for Organ Practice Sessions — Memphis, TN
+        </p>
+
+        {% if error %}
+            <p class="error">{{ error }}</p>
+        {% endif %}
+
+        <form method="POST">
+            <label>Email</label>
+            <input type="email" name="email" required>
+
+            <label>Password</label>
+            <input type="password" name="password" required>
+
+            <button type="submit" style="width: 100%;">Log In</button>
+        </form>
+
+        <p style="font-size: 0.78rem; color: var(--text-muted); margin-top: 1.5rem;">
+            Try: alice@school.edu &middot; bach@school.edu &middot; admin@school.edu &middot; organist@idlewild.org
+            <br>(password: password123)
+        </p>
+    </div>
+</main>
+{% endblock %}

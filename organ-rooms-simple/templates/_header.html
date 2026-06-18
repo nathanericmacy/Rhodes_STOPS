@@ -1,0 +1,25 @@
+{% macro site_header(user, active) %}
+<header class="site-header">
+    <a href="{{ url_for('dashboard') }}" class="brand">
+        <img src="{{ url_for('static', filename='images/rhodes-logo.png') }}" alt="Rhodes College">
+        <span class="brand-text">Rhodes STOPS<span class="sub">Organ Scheduling Tool</span></span>
+    </a>
+    <nav class="tabs">
+        <a href="{{ url_for('dashboard') }}" class="{{ 'active' if active == 'rooms' else '' }}">Rooms</a>
+        <a href="{{ url_for('calendar_view') }}" class="{{ 'active' if active == 'calendar' else '' }}">Calendar</a>
+        <a href="{{ url_for('my_reservations') }}" class="{{ 'active' if active == 'mine' else '' }}">My Reservations</a>
+        {% if user["role"] in ("faculty", "admin") %}
+            <a href="{{ url_for('approvals') }}" class="{{ 'active' if active == 'approvals' else '' }}">Approvals</a>
+            <a href="{{ url_for('data_dashboard') }}" class="{{ 'active' if active == 'data' else '' }}">Data</a>
+        {% endif %}
+        {% if user["role"] == "admin" %}
+            <a href="{{ url_for('admin_dashboard') }}" class="{{ 'active' if active == 'admin' else '' }}">Admin</a>
+        {% endif %}
+    </nav>
+    <div class="user-pill">
+        {{ user["name"] }}
+        <span class="role-badge">{{ user["role"].replace('_', ' ') }}</span>
+        <a href="{{ url_for('logout') }}">Log out</a>
+    </div>
+</header>
+{% endmacro %}

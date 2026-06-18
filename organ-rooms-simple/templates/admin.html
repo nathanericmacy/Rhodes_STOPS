@@ -1,0 +1,490 @@
+{% from "_header.html" import site_header %}
+{% extends "base.html" %}
+{% block title %}Admin — Rhodes STOPS{% endblock %}
+{% block content %}
+
+{{ site_header(user, 'admin') }}
+
+<main style="max-width: 950px;">
+
+    <div style="display:flex; gap:0.5rem; margin-bottom:1rem;">
+        <button class="admin-tab-btn" data-tab="users">Users</button>
+        <button class="admin-tab-btn secondary" data-tab="rooms">Organs</button>
+        <button class="admin-tab-btn secondary" data-tab="order">Display Order</button>
+        <button class="admin-tab-btn secondary" data-tab="rules">Reservation Rules</button>
+    </div>
+
+    <!-- ===================== USERS TAB ===================== -->
+    <div class="admin-tab" id="tab-users">
+        <div class="card">
+            <h2>Users</h2>
+            {% for u in users %}
+                <div class="res-row">
+                    <div>
+                        <strong>{{ u["name"] }}</strong>
+                        <span class="helptext">{{ u["email"] }}</span>
+                        {% if u["building_name"] %}
+                            <span class="tag">{{ u["building_name"] }}</span>
+                        {% endif %}
+                    </div>
+                    <div style="display:flex; gap:0.5rem; align-items:center;">
+                        <form method="POST" action="{{ url_for('admin_update_role', user_id=u['id']) }}" style="display:flex; gap:0.5rem; align-items:center; margin:0;">
+                            <select name="role" onchange="toggleBuildingSelect(this)" style="margin:0;">
+                                {% for r in roles %}
+                                    <option value="{{ r }}" {% if r == u['role'] %}selected{% endif %}>{{ r }}</option>
+                                {% endfor %}
+                            </select>
+                            <select name="building_id" class="building-select" style="margin:0; {% if u['role'] != 'parish_organist' %}display:none;{% endif %}">
+                                {% for b in buildings %}
+                                    <option value="{{ b['id'] }}" {% if u['building_id'] == b['id'] %}selected{% endif %}>{{ b["name"] }}</option>
+                                {% endfor %}
+                            </select>
+                            <button type="submit" class="secondary">Save</button>
+                        </form>
+                        <form method="POST" action="{{ url_for('admin_remove_user', user_id=u['id']) }}" style="margin:0;" onsubmit="return confirm('Remove ' + {{ u['name']|tojson }} + '? This also deletes their reservations.');">
+                            <button type="submit" class="danger">Remove</button>
+                        </form>
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+
+        <div class="card">
+            <h2>Add User</h2>
+            <form method="POST" action="{{ url_for('admin_create_user') }}">
+                <label>Name</label>
+                <input type="text" name="name" required>
+                <label>Email</label>
+                <input type="email" name="email" required>
+                <label>Password</label>
+                <input type="text" name="password" required>
+                <label>Role</label>
+                <select name="role" onchange="toggleBuildingSelect(this)">
+                    {% for r in roles %}
+                        <option value="{{ r }}">{{ r }}</option>
+                    {% endfor %}
+                </select>
+                <div class="building-select" style="display:none;">
+                    <label>Institution (for parish organists)</label>
+                    <select name="building_id">
+                        {% for b in buildings %}
+                            <option value="{{ b['id'] }}">{{ b["name"] }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <button type="submit">Add User</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================== ORGANS TAB ===================== -->
+    <div class="admin-tab" id="tab-rooms" style="display:none;">
+        <div class="card">
+            <h2>Organs</h2>
+            {% for room in rooms %}
+                <div class="res-row" style="align-items:flex-start;">
+                    <div>
+                        <span class="institution-name">{{ room["building_name"] }}</span>
+                        <span class="room-name">{{ room["name"] }}</span>
+                        {% if room["organ_name"] and room["organ_name"] != "TBD" %}
+                            <br><span class="helptext">
+                                {{ room["organ_name"] }}{% if room["organ_year"] %} ({{ room["organ_year"] }}){% endif %}
+                                · {{ room["organ_manuals"] or "?" }} manuals, {{ room["organ_ranks"] or "?" }} ranks
+                            </span>
+                        {% endif %}
+                        {% if not room["is_available"] %}
+                            <br><span class="tag unavailable">out of commission{% if room["unavailable_reason"] %} — {{ room["unavailable_reason"] }}{% endif %}</span>
+                        {% endif %}
+                    </div>
+                    <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+                        <button class="secondary edit-organ-btn"
+                            data-room-id="{{ room['id'] }}"
+                            data-name="{{ room['organ_name'] or '' }}"
+                            data-year="{{ room['organ_year'] or '' }}"
+                            data-action="{{ room['organ_action'] or '' }}"
+                            data-pedalboard="{{ room['organ_pedalboard'] or '' }}"
+                            data-manuals="{{ room['organ_manuals'] or '' }}"
+                            data-divisions="{{ room['organ_divisions'] or '' }}"
+                            data-ranks="{{ room['organ_ranks'] or '' }}"
+                            data-stoplist="{{ room['organ_stoplist_url'] or '' }}"
+                            data-description="{{ room['organ_description'] or '' }}">Edit organ info</button>
+                        <button class="secondary set-hours-btn" data-room-id="{{ room['id'] }}" data-room-name="{{ room['name'] }}">Set hours</button>
+                        {% if room["is_available"] %}
+                            <button class="secondary take-ooc-btn" data-room-id="{{ room['id'] }}" data-room-name="{{ room['name'] }}">Take out of commission</button>
+                        {% else %}
+                            <form method="POST" action="{{ url_for('restore_availability', room_id=room['id']) }}" style="margin:0;">
+                                <button class="secondary" type="submit">Restore to commission</button>
+                            </form>
+                        {% endif %}
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+
+        <div class="card">
+            <h2>Add Room</h2>
+            <form method="POST" action="{{ url_for('admin_create_room') }}">
+                <label>Room name</label>
+                <input type="text" name="name" required>
+                <label>Institution</label>
+                <select name="building_id" required>
+                    {% for b in buildings %}
+                        <option value="{{ b['id'] }}">{{ b["name"] }}</option>
+                    {% endfor %}
+                </select>
+                <label>Organ name (optional)</label>
+                <input type="text" name="organ_name">
+                <label>Organ year (optional)</label>
+                <input type="text" name="organ_year">
+                <label>Action type (optional)</label>
+                <input type="text" name="organ_action" placeholder="e.g. Tracker, Electro-pneumatic">
+                <label>Pedalboard (optional)</label>
+                <input type="text" name="organ_pedalboard" placeholder="e.g. AGO Pedalboard">
+                <label>Manuals (optional)</label>
+                <input type="number" name="organ_manuals">
+                <label>Divisions (optional)</label>
+                <input type="number" name="organ_divisions">
+                <label>Ranks (optional)</label>
+                <input type="number" name="organ_ranks">
+                <label>Stoplist URL (optional)</label>
+                <input type="text" name="organ_stoplist_url">
+                <label>Description (optional, shown in "Learn more" popup)</label>
+                <textarea name="organ_description" rows="3"></textarea>
+                <button type="submit">Add Room</button>
+            </form>
+        </div>
+
+        <div class="card">
+            <h2>Add Institution</h2>
+            <form method="POST" action="{{ url_for('admin_create_building') }}">
+                <label>Name</label>
+                <input type="text" name="name" required>
+                <button type="submit">Add Institution</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================== DISPLAY ORDER TAB ===================== -->
+    <div class="admin-tab" id="tab-order" style="display:none;">
+        <div class="card">
+            <h2>Institution Order</h2>
+            <p class="helptext">Drag to reorder. This controls the order institutions appear everywhere in the app.</p>
+            <ul id="buildingOrderList" style="list-style:none; padding:0; margin:0;">
+                {% for b in buildings %}
+                    <li class="drag-row" data-id="{{ b['id'] }}" draggable="true">
+                        <span class="drag-handle">⠿</span> {{ b["name"] }}
+                    </li>
+                {% endfor %}
+            </ul>
+            <button id="saveBuildingOrder" style="margin-top:1rem;">Save Institution Order</button>
+            <span id="buildingOrderSaved" class="helptext" style="display:none; margin-left:0.5rem;">Saved.</span>
+        </div>
+
+        <div class="card">
+            <h2>Room Order</h2>
+            <p class="helptext">Choose an institution, then drag its rooms into the order you want.</p>
+            <label>Institution</label>
+            <select id="roomOrderBuildingSelect">
+                {% for b in buildings %}
+                    <option value="{{ b['id'] }}">{{ b["name"] }}</option>
+                {% endfor %}
+            </select>
+            <ul id="roomOrderList" style="list-style:none; padding:0; margin:0;"></ul>
+            <button id="saveRoomOrder" style="margin-top:1rem;">Save Room Order</button>
+            <span id="roomOrderSaved" class="helptext" style="display:none; margin-left:0.5rem;">Saved.</span>
+        </div>
+    </div>
+
+    <!-- ===================== RULES TAB ===================== -->
+    <div class="admin-tab" id="tab-rules" style="display:none;">
+        <div class="card">
+            <h2>Reservation Rules</h2>
+            <p class="helptext">
+                These limits apply only to single (non-recurring) student bookings. Faculty, parish organists, and admins are not restricted by them, and student recurring requests bypass these limits too (since approval is the gate for those instead).
+            </p>
+            <form method="POST" action="{{ url_for('admin_update_rules') }}">
+                <label>Max hours per day</label>
+                <input type="number" step="0.5" name="max_hours_per_day" value="{{ rules['max_hours_per_day'] }}">
+                <label>Max days in advance</label>
+                <input type="number" name="max_advance_days" value="{{ rules['max_advance_days'] }}">
+                <button type="submit">Save Rules</button>
+            </form>
+        </div>
+    </div>
+</main>
+
+<!-- Edit organ info popup -->
+<div class="modal-overlay" id="editOrganModal">
+    <div class="modal-box">
+        <button class="modal-close" id="editOrganModalClose">&times;</button>
+        <h3 id="editOrganTitle" style="margin-top:0;">Edit Organ Info</h3>
+        <form id="editOrganForm" method="POST">
+            <label>Organ name</label>
+            <input type="text" name="organ_name" id="editOrganName">
+            <label>Year</label>
+            <input type="text" name="organ_year" id="editOrganYear">
+            <label>Action type</label>
+            <input type="text" name="organ_action" id="editOrganAction">
+            <label>Pedalboard</label>
+            <input type="text" name="organ_pedalboard" id="editOrganPedalboard">
+            <label>Manuals</label>
+            <input type="number" name="organ_manuals" id="editOrganManuals">
+            <label>Divisions</label>
+            <input type="number" name="organ_divisions" id="editOrganDivisions">
+            <label>Ranks</label>
+            <input type="number" name="organ_ranks" id="editOrganRanks">
+            <label>Stoplist URL</label>
+            <input type="text" name="organ_stoplist_url" id="editOrganStoplist">
+            <label>Description (shown in "Learn more" popup)</label>
+            <textarea name="organ_description" id="editOrganDescription" rows="4"></textarea>
+            <button type="submit">Save Organ Info</button>
+        </form>
+    </div>
+</div>
+
+<!-- Take out of commission popup (reason required) -->
+<div class="modal-overlay" id="oocModal">
+    <div class="modal-box" style="max-width: 380px;">
+        <button class="modal-close" id="oocModalClose">&times;</button>
+        <h3 id="oocModalTitle" style="margin-top:0;">Take Out of Commission</h3>
+        <p class="helptext">This reason will be shown to everyone wherever this organ appears as unavailable.</p>
+        <form id="oocForm" method="POST">
+            <label>Reason (required)</label>
+            <input type="text" name="reason" id="oocReason" placeholder="e.g. Tuning, repair, water damage" required>
+            <label>Until (leave blank for indefinite)</label>
+            <input type="datetime-local" name="until_time" id="oocUntil">
+            <button type="submit">Take Out of Commission</button>
+        </form>
+    </div>
+</div>
+
+<!-- Set weekly hours popup -->
+<div class="modal-overlay" id="hoursModal">
+    <div class="modal-box">
+        <button class="modal-close" id="hoursModalClose">&times;</button>
+        <h3 id="hoursModalTitle" style="margin-top:0;">Set Weekly Hours</h3>
+        <p class="helptext">Leave both times blank for a day to mark the organ closed that day. Changing hours will cancel any existing reservation that no longer fits.</p>
+        <div id="hoursEditorRows"></div>
+        <p id="hoursSavedMsg" class="helptext" style="display:none; color: var(--teal-deep);">Saved.</p>
+        <div id="hoursCancelledSummary" style="display:none;">
+            <p class="error" style="margin-bottom:0.4rem;">The following reservations no longer fit and were cancelled:</p>
+            <ul id="hoursCancelledList" style="margin:0 0 0.75rem 1.2rem; font-size:0.85rem;"></ul>
+        </div>
+        <button id="hoursSaveBtn">Save Hours</button>
+    </div>
+</div>
+
+<style>
+.drag-row {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.6rem 0.8rem;
+    margin-bottom: 0.4rem;
+    cursor: grab;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+.drag-row.dragging { opacity: 0.4; }
+.drag-handle { color: var(--text-muted); }
+</style>
+
+<script>
+const ALL_ROOMS = {{ rooms | tojson }};
+
+function toggleBuildingSelect(select) {
+    const wrapper = select.closest('form').querySelector('.building-select');
+    if (!wrapper) return;
+    wrapper.style.display = select.value === 'parish_organist' ? '' : 'none';
+}
+
+document.querySelectorAll('.admin-tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('.admin-tab').forEach(t => t.style.display = 'none');
+        document.querySelectorAll('.admin-tab-btn').forEach(b => b.classList.add('secondary'));
+        document.getElementById('tab-' + btn.dataset.tab).style.display = '';
+        btn.classList.remove('secondary');
+        if (btn.dataset.tab === 'order') renderRoomOrderList();
+    });
+});
+
+// --- Edit organ info popup ---
+document.querySelectorAll('.edit-organ-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.getElementById('editOrganForm').action = '/admin/rooms/' + btn.dataset.roomId + '/edit';
+        document.getElementById('editOrganTitle').textContent = 'Edit Organ Info';
+        document.getElementById('editOrganName').value = btn.dataset.name;
+        document.getElementById('editOrganYear').value = btn.dataset.year;
+        document.getElementById('editOrganAction').value = btn.dataset.action;
+        document.getElementById('editOrganPedalboard').value = btn.dataset.pedalboard;
+        document.getElementById('editOrganManuals').value = btn.dataset.manuals;
+        document.getElementById('editOrganDivisions').value = btn.dataset.divisions;
+        document.getElementById('editOrganRanks').value = btn.dataset.ranks;
+        document.getElementById('editOrganStoplist').value = btn.dataset.stoplist;
+        document.getElementById('editOrganDescription').value = btn.dataset.description;
+        document.getElementById('editOrganModal').classList.add('open');
+    });
+});
+document.getElementById('editOrganModalClose').addEventListener('click', () => {
+    document.getElementById('editOrganModal').classList.remove('open');
+});
+
+// --- Take out of commission popup ---
+document.querySelectorAll('.take-ooc-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.getElementById('oocModalTitle').textContent = 'Take Out of Commission — ' + btn.dataset.roomName;
+        document.getElementById('oocForm').action = '/organs/' + btn.dataset.roomId + '/take-out-of-commission';
+        document.getElementById('oocReason').value = '';
+        document.getElementById('oocUntil').value = '';
+        document.getElementById('oocModal').classList.add('open');
+    });
+});
+document.getElementById('oocModalClose').addEventListener('click', () => {
+    document.getElementById('oocModal').classList.remove('open');
+});
+
+// --- Set weekly hours popup ---
+const WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+let hoursEditorRoomId = null;
+
+document.querySelectorAll('.set-hours-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+        hoursEditorRoomId = btn.dataset.roomId;
+        document.getElementById('hoursModalTitle').textContent = 'Set Weekly Hours — ' + btn.dataset.roomName;
+        document.getElementById('hoursSavedMsg').style.display = 'none';
+        document.getElementById('hoursCancelledSummary').style.display = 'none';
+
+        const resp = await fetch('/admin/rooms/' + hoursEditorRoomId + '/hours');
+        const data = await resp.json();
+
+        const rowsDiv = document.getElementById('hoursEditorRows');
+        rowsDiv.innerHTML = '';
+        data.hours.forEach(h => {
+            const row = document.createElement('div');
+            row.style.display = 'flex';
+            row.style.gap = '0.5rem';
+            row.style.alignItems = 'center';
+            row.style.marginBottom = '0.5rem';
+            row.innerHTML = `
+                <span style="width:90px; font-size:0.88rem;">${h.weekday_name}</span>
+                <input type="time" class="hours-open" data-weekday="${h.weekday}" value="${h.open_time || ''}" style="margin:0;">
+                <span class="helptext">to</span>
+                <input type="time" class="hours-close" data-weekday="${h.weekday}" value="${h.close_time || ''}" style="margin:0;">
+            `;
+            rowsDiv.appendChild(row);
+        });
+
+        document.getElementById('hoursModal').classList.add('open');
+    });
+});
+document.getElementById('hoursModalClose').addEventListener('click', () => {
+    document.getElementById('hoursModal').classList.remove('open');
+});
+
+document.getElementById('hoursSaveBtn').addEventListener('click', async () => {
+    const hours = [];
+    document.querySelectorAll('.hours-open').forEach(openInput => {
+        const weekday = openInput.dataset.weekday;
+        const closeInput = document.querySelector(`.hours-close[data-weekday="${weekday}"]`);
+        hours.push({
+            weekday: parseInt(weekday),
+            open_time: openInput.value || null,
+            close_time: closeInput.value || null,
+        });
+    });
+
+    const resp = await fetch('/admin/rooms/' + hoursEditorRoomId + '/hours', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hours }),
+    });
+    const data = await resp.json();
+
+    document.getElementById('hoursSavedMsg').style.display = 'block';
+
+    const summaryDiv = document.getElementById('hoursCancelledSummary');
+    const listEl = document.getElementById('hoursCancelledList');
+    if (data.cancelled && data.cancelled.length > 0) {
+        listEl.innerHTML = '';
+        data.cancelled.forEach(c => {
+            const li = document.createElement('li');
+            li.textContent = `${c.user_name} — ${c.start_time.replace('T', ' ')} to ${c.end_time.split('T')[1]}`;
+            listEl.appendChild(li);
+        });
+        summaryDiv.style.display = 'block';
+    } else {
+        summaryDiv.style.display = 'none';
+    }
+});
+
+// --- Drag to reorder: generic helper ---
+function makeDraggable(listEl) {
+    let draggingEl = null;
+    listEl.querySelectorAll('.drag-row').forEach(row => {
+        row.addEventListener('dragstart', () => {
+            draggingEl = row;
+            row.classList.add('dragging');
+        });
+        row.addEventListener('dragend', () => {
+            row.classList.remove('dragging');
+            draggingEl = null;
+        });
+        row.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            const rows = [...listEl.querySelectorAll('.drag-row:not(.dragging)')];
+            const after = rows.find(r => e.clientY < r.getBoundingClientRect().top + r.getBoundingClientRect().height / 2);
+            if (after) {
+                listEl.insertBefore(draggingEl, after);
+            } else {
+                listEl.appendChild(draggingEl);
+            }
+        });
+    });
+}
+
+makeDraggable(document.getElementById('buildingOrderList'));
+
+document.getElementById('saveBuildingOrder').addEventListener('click', async () => {
+    const ids = [...document.querySelectorAll('#buildingOrderList .drag-row')].map(r => parseInt(r.dataset.id));
+    await fetch('/admin/buildings/reorder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ building_ids: ids }),
+    });
+    document.getElementById('buildingOrderSaved').style.display = 'inline';
+    setTimeout(() => document.getElementById('buildingOrderSaved').style.display = 'none', 2000);
+});
+
+function renderRoomOrderList() {
+    const buildingId = document.getElementById('roomOrderBuildingSelect').value;
+    const list = document.getElementById('roomOrderList');
+    list.innerHTML = '';
+    ALL_ROOMS.filter(r => String(r.building_id) === String(buildingId))
+        .sort((a, b) => a.display_order - b.display_order)
+        .forEach(r => {
+            const li = document.createElement('li');
+            li.className = 'drag-row';
+            li.draggable = true;
+            li.dataset.id = r.id;
+            li.innerHTML = `<span class="drag-handle">⠿</span> ${r.name}`;
+            list.appendChild(li);
+        });
+    makeDraggable(list);
+}
+document.getElementById('roomOrderBuildingSelect').addEventListener('change', renderRoomOrderList);
+
+document.getElementById('saveRoomOrder').addEventListener('click', async () => {
+    const ids = [...document.querySelectorAll('#roomOrderList .drag-row')].map(r => parseInt(r.dataset.id));
+    await fetch('/admin/rooms/reorder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ room_ids: ids }),
+    });
+    document.getElementById('roomOrderSaved').style.display = 'inline';
+    setTimeout(() => document.getElementById('roomOrderSaved').style.display = 'none', 2000);
+});
+
+renderRoomOrderList();
+</script>
+{% endblock %}

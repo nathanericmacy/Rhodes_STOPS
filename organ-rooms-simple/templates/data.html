@@ -1,0 +1,217 @@
+{% from "_header.html" import site_header %}
+{% extends "base.html" %}
+{% block title %}Data — Rhodes STOPS{% endblock %}
+{% block content %}
+
+{{ site_header(user, 'data') }}
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+
+<main style="max-width: 1100px;">
+    <h2 style="margin-top:0;">Data</h2>
+    <p class="helptext">Live usage analytics across every organ and institution. Filter below — every chart and table updates immediately.</p>
+
+    <div class="card" style="display:flex; gap:1rem; align-items:flex-end; flex-wrap:wrap;">
+        <div style="flex:1; min-width:180px;">
+            <label>Institution</label>
+            <select id="filterBuilding">
+                <option value="">All institutions</option>
+                {% for b in buildings %}
+                    <option value="{{ b['id'] }}">{{ b["name"] }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div style="flex:1; min-width:180px;">
+            <label>Organ / Room</label>
+            <select id="filterRoom">
+                <option value="">All organs</option>
+                {% for r in rooms %}
+                    <option value="{{ r['id'] }}" data-building="{{ r['building_id'] }}">{{ r["building_name"] }} — {{ r["name"] }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div style="flex:1; min-width:150px;">
+            <label>From</label>
+            <input type="date" id="filterFrom">
+        </div>
+        <div style="flex:1; min-width:150px;">
+            <label>To</label>
+            <input type="date" id="filterTo">
+        </div>
+        <div>
+            <button id="applyFilters" style="margin-bottom:0.75rem;">Apply Filters</button>
+        </div>
+    </div>
+
+    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1.25rem;">
+        <div class="card">
+            <h3 style="margin-top:0;">Checkouts by Organ</h3>
+            <canvas id="organBarChart" height="220"></canvas>
+        </div>
+        <div class="card">
+            <h3 style="margin-top:0;">Share of Total Checkouts</h3>
+            <canvas id="organPieChart" height="220"></canvas>
+        </div>
+        <div class="card">
+            <h3 style="margin-top:0;">Top Students by Sessions</h3>
+            <canvas id="studentBarChart" height="220"></canvas>
+        </div>
+        <div class="card">
+            <h3 style="margin-top:0;">Share of Student Practice Hours</h3>
+            <canvas id="studentPieChart" height="220"></canvas>
+        </div>
+    </div>
+
+    <div class="card">
+        <h3 style="margin-top:0;">Organ Checkout Detail</h3>
+        <table style="width:100%; font-size:0.88rem; border-collapse:collapse;">
+            <thead>
+                <tr style="text-align:left; border-bottom:1px solid var(--border);">
+                    <th style="padding:0.4rem 0;">Institution</th>
+                    <th>Organ / Room</th>
+                    <th>Checkouts</th>
+                    <th>Total Hours</th>
+                </tr>
+            </thead>
+            <tbody id="organTableBody"></tbody>
+        </table>
+    </div>
+
+    <div class="card">
+        <h3 style="margin-top:0;">Student Practice Detail</h3>
+        <p class="helptext">Where each student has been practicing, and how often.</p>
+        <table style="width:100%; font-size:0.88rem; border-collapse:collapse;">
+            <thead>
+                <tr style="text-align:left; border-bottom:1px solid var(--border);">
+                    <th style="padding:0.4rem 0;">Student</th>
+                    <th>Location</th>
+                    <th>Sessions</th>
+                    <th>Total Hours</th>
+                </tr>
+            </thead>
+            <tbody id="studentTableBody"></tbody>
+        </table>
+    </div>
+</main>
+
+<script>
+const ALL_ROOMS = {{ rooms | tojson }};
+
+document.getElementById('filterBuilding').addEventListener('change', () => {
+    const buildingId = document.getElementById('filterBuilding').value;
+    const roomSelect = document.getElementById('filterRoom');
+    roomSelect.value = '';
+    [...roomSelect.options].forEach(opt => {
+        if (!opt.dataset.building) return; // "All organs" option
+        opt.style.display = (!buildingId || opt.dataset.building === buildingId) ? '' : 'none';
+    });
+});
+
+let organBarChart, organPieChart, studentBarChart, studentPieChart;
+const CHART_COLORS = ['#00443D', '#C4022B', '#67B3BE', '#001C42', '#E8AE3E', '#8a5a00', '#5B6259', '#D98A9B'];
+
+async function loadData() {
+    const params = new URLSearchParams();
+    const buildingId = document.getElementById('filterBuilding').value;
+    const roomId = document.getElementById('filterRoom').value;
+    const dateFrom = document.getElementById('filterFrom').value;
+    const dateTo = document.getElementById('filterTo').value;
+    if (buildingId) params.set('building_id', buildingId);
+    if (roomId) params.set('room_id', roomId);
+    if (dateFrom) params.set('date_from', dateFrom);
+    if (dateTo) params.set('date_to', dateTo);
+
+    const resp = await fetch('/api/data?' + params.toString());
+    const data = await resp.json();
+    renderOrganCharts(data.organs);
+    renderStudentCharts(data.top_students);
+    renderOrganTable(data.organs);
+    renderStudentTable(data.students);
+}
+
+function renderOrganCharts(organs) {
+    const labels = organs.map(o => o.room_name);
+    const counts = organs.map(o => o.checkout_count);
+
+    if (organBarChart) organBarChart.destroy();
+    organBarChart = new Chart(document.getElementById('organBarChart'), {
+        type: 'bar',
+        data: { labels, datasets: [{ label: 'Checkouts', data: counts, backgroundColor: '#00443D' }] },
+        options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+    });
+
+    if (organPieChart) organPieChart.destroy();
+    organPieChart = new Chart(document.getElementById('organPieChart'), {
+        type: 'pie',
+        data: { labels, datasets: [{ data: counts, backgroundColor: CHART_COLORS }] },
+        options: { plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 10 } } } } }
+    });
+}
+
+function renderStudentCharts(topStudents) {
+    const top = topStudents.slice(0, 8);
+    const labels = top.map(s => s.user_name);
+    const sessionCounts = top.map(s => s.session_count);
+    const hours = top.map(s => s.total_hours);
+
+    if (studentBarChart) studentBarChart.destroy();
+    studentBarChart = new Chart(document.getElementById('studentBarChart'), {
+        type: 'bar',
+        data: { labels, datasets: [{ label: 'Sessions', data: sessionCounts, backgroundColor: '#C4022B' }] },
+        options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+    });
+
+    if (studentPieChart) studentPieChart.destroy();
+    studentPieChart = new Chart(document.getElementById('studentPieChart'), {
+        type: 'pie',
+        data: { labels, datasets: [{ data: hours, backgroundColor: CHART_COLORS }] },
+        options: { plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 10 } } } } }
+    });
+}
+
+function renderOrganTable(organs) {
+    const body = document.getElementById('organTableBody');
+    body.innerHTML = '';
+    if (organs.length === 0) {
+        body.innerHTML = '<tr><td colspan="4" class="helptext" style="padding:0.5rem 0;">No reservations match these filters.</td></tr>';
+        return;
+    }
+    organs.forEach(o => {
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid #F0F0EE';
+        tr.innerHTML = `
+            <td style="padding:0.4rem 0;">${o.building_name}</td>
+            <td>${o.room_name}</td>
+            <td>${o.checkout_count}</td>
+            <td>${o.total_hours}</td>
+        `;
+        body.appendChild(tr);
+    });
+}
+
+function renderStudentTable(students) {
+    const body = document.getElementById('studentTableBody');
+    body.innerHTML = '';
+    if (students.length === 0) {
+        body.innerHTML = '<tr><td colspan="4" class="helptext" style="padding:0.5rem 0;">No student reservations match these filters.</td></tr>';
+        return;
+    }
+    students.forEach(s => {
+        s.locations.forEach((loc, i) => {
+            const tr = document.createElement('tr');
+            tr.style.borderBottom = '1px solid #F0F0EE';
+            tr.innerHTML = `
+                <td style="padding:0.4rem 0;">${i === 0 ? s.user_name : ''}</td>
+                <td>${loc.building_name} — ${loc.room_name}</td>
+                <td>${loc.session_count}</td>
+                <td>${loc.total_hours}</td>
+            `;
+            body.appendChild(tr);
+        });
+    });
+}
+
+document.getElementById('applyFilters').addEventListener('click', loadData);
+loadData();
+</script>
+{% endblock %}
